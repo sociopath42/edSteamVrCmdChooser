@@ -1,4 +1,5 @@
-﻿# Choisit le compte (CMDR) puis lance Elite Dangerous en VR via min-ed-launcher.
+﻿# Choisit le compte (CMDR) et l'affichage (VR ou écran), puis lance
+# Elite Dangerous via min-ed-launcher.
 # https://github.com/rfvgyhn/min-ed-launcher
 #
 # Options de lancement Steam (script placé dans le dossier du jeu) :
@@ -12,6 +13,7 @@ $ErrorActionPreference = 'Stop'
 $launchArgs = $args
 $steamLabel = 'Compte Steam'
 $newLabel = '+ Ajouter un compte Frontier'
+$modes = @('VR', 'Écran')
 
 # Erreur affichée dans la console, qui se fermerait sinon aussitôt.
 function Stop-WithError([string]$Message) {
@@ -20,25 +22,86 @@ function Stop-WithError([string]$Message) {
     exit 1
 }
 
-# Renvoie le libellé choisi, ou rien si annulation.
-function Select-Account([string[]]$Items) {
-    $prompt = 'Quel compte utiliser ?'
-    try {
-        return $Items | Out-GridView -Title "Elite Dangerous VR - $prompt" -OutputMode Single
-    } catch {
-        # Out-GridView absent de cette installation : menu texte
-        Write-Host $prompt
-        for ($i = 0; $i -lt $Items.Count; $i++) { Write-Host "$($i + 1)) $($Items[$i])" }
-        while ($true) {
-            $answer = Read-Host 'Numéro (vide pour annuler)'
-            if (-not $answer) { return }
-            $number = 0
-            if ([int]::TryParse($answer, [ref]$number) -and $number -ge 1 -and $number -le $Items.Count) {
-                return $Items[$number - 1]
-            }
-            Write-Host 'Choix invalide.'
+# Menu texte : renvoie le libellé choisi, ou rien si annulation.
+function Select-Text([string]$Prompt, [string[]]$Items) {
+    Write-Host $Prompt
+    for ($i = 0; $i -lt $Items.Count; $i++) { Write-Host "$($i + 1)) $($Items[$i])" }
+    while ($true) {
+        $answer = Read-Host 'Numéro (vide pour annuler)'
+        if (-not $answer) { return }
+        $number = 0
+        if ([int]::TryParse($answer, [ref]$number) -and $number -ge 1 -and $number -le $Items.Count) {
+            return $Items[$number - 1]
         }
+        Write-Host 'Choix invalide.'
     }
+}
+
+# Fenêtre à deux listes déroulantes : renvoie @{ Account; Mode }, ou rien si annulation.
+function Show-LaunchForm([string[]]$Accounts) {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    [System.Windows.Forms.Application]::EnableVisualStyles()
+
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'Elite Dangerous'
+    $form.Font = New-Object System.Drawing.Font('Segoe UI', 12)
+    $form.ClientSize = New-Object System.Drawing.Size(440, 160)
+    $form.FormBorderStyle = 'FixedDialog'
+    $form.MaximizeBox = $false
+    $form.MinimizeBox = $false
+    $form.StartPosition = 'CenterScreen'
+    $form.TopMost = $true
+
+    $lists = @()
+    $y = 16
+    foreach ($row in @(@{ Label = 'Compte'; Items = $Accounts }, @{ Label = 'Affichage'; Items = $modes })) {
+        $label = New-Object System.Windows.Forms.Label
+        $label.Text = $row.Label
+        $label.SetBounds(16, ($y + 4), 100, 28)
+        $list = New-Object System.Windows.Forms.ComboBox
+        $list.DropDownStyle = 'DropDownList'
+        $list.SetBounds(120, $y, 304, 30)
+        foreach ($item in $row.Items) { [void]$list.Items.Add($item) }
+        $list.SelectedIndex = 0
+        $form.Controls.Add($label)
+        $form.Controls.Add($list)
+        $lists += $list
+        $y += 44
+    }
+
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'Lancer'
+    $ok.DialogResult = 'OK'
+    $ok.SetBounds(208, 112, 104, 34)
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.Text = 'Annuler'
+    $cancel.DialogResult = 'Cancel'
+    $cancel.SetBounds(320, 112, 104, 34)
+    $form.Controls.Add($ok)
+    $form.Controls.Add($cancel)
+    $form.AcceptButton = $ok
+    $form.CancelButton = $cancel
+
+    try {
+        if ($form.ShowDialog() -eq 'OK') {
+            return @{ Account = [string]$lists[0].SelectedItem; Mode = [string]$lists[1].SelectedItem }
+        }
+    } finally {
+        $form.Dispose()
+    }
+}
+
+function Select-Launch([string[]]$Accounts) {
+    try {
+        return Show-LaunchForm $Accounts
+    } catch {
+        Write-Host "Fenêtre indisponible ($($_.Exception.Message)), menu texte :"
+    }
+    $account = Select-Text 'Quel compte utiliser ?' $Accounts
+    if (-not $account) { return }
+    $mode = Select-Text 'Quel affichage ?' $modes
+    if (-not $mode) { return }
+    return @{ Account = $account; Mode = $mode }
 }
 
 function Read-ProfileName {
@@ -81,8 +144,9 @@ if (Test-Path -LiteralPath $configDir) {
         ForEach-Object { $_.Name -replace '^\.frontier-' -replace '\.cred$' })
 }
 
-$choice = Select-Account (@($steamLabel) + $profiles + @($newLabel))
-if (-not $choice) { exit 0 }
+$selection = Select-Launch (@($steamLabel) + $profiles + @($newLabel))
+if (-not $selection) { exit 0 }
+$choice = $selection.Account
 
 $account = @()
 if ($choice -eq $newLabel) {
@@ -93,6 +157,7 @@ if ($choice -eq $newLabel) {
     $account = @('/frontier', $choice)
 }
 
-$allArgs = @($launchArgs) + $account + @('/vr', '/autorun', '/autoquit')
+$display = if ($selection.Mode -eq $modes[0]) { '/vr' } else { '/novr' }
+$allArgs = @($launchArgs) + $account + @($display, '/autorun', '/autoquit')
 & $launcher @allArgs
 exit $LASTEXITCODE
