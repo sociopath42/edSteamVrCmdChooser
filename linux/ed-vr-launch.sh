@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Choisit le compte (CMDR) puis lance Elite Dangerous en VR via min-ed-launcher.
+# Choisit le compte (CMDR) et l'affichage (VR ou écran), puis lance
+# Elite Dangerous via min-ed-launcher.
 # https://github.com/rfvgyhn/min-ed-launcher
 #
 # Options de lancement Steam :
@@ -14,9 +15,10 @@ set -uo pipefail
 
 SELF=$(readlink -f -- "${BASH_SOURCE[0]}")
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/min-ed-launcher"
-TITLE="Elite Dangerous VR"
+TITLE="Elite Dangerous"
 STEAM_LABEL="Compte Steam"
 NEW_LABEL="+ Ajouter un compte Frontier"
+MODES=("VR" "Écran")
 TERMINALS=(konsole ptyxis gnome-terminal xfce4-terminal alacritty kitty foot xterm)
 
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -39,22 +41,48 @@ die() {
     exit 1
 }
 
-# Affiche le libellé choisi ; code de retour non nul si annulation.
+# Menu texte ; code de retour non nul si annulation.
+choose_text() {
+    local PS3="$1 (numéro, Ctrl+D pour annuler) : " item
+    shift
+    select item in "$@"; do
+        [[ -n $item ]] && { printf '%s\n' "$item"; return 0; }
+    done
+    return 1
+}
+
+# Demande le compte (parmi les arguments) et le mode, placés dans $choice et
+# $mode ; code de retour non nul si annulation.
 choose() {
-    local prompt="Quel compte utiliser ?" item args=()
+    local account_prompt="Quel compte utiliser ?" mode_prompt="Quel affichage ?"
+    local item answer status args=()
+
+    # zenity d'abord : lui seul réunit les deux listes dans une même fenêtre.
+    if have zenity; then
+        while true; do
+            answer=$(IFS='|'; clean zenity --forms --title="$TITLE" --width=420 \
+                --text="Compte et affichage" --separator='|' \
+                --add-combo="Compte" --combo-values="$*" \
+                --add-combo="Affichage" --combo-values="${MODES[*]}" 2>/dev/null)
+            status=$?
+            ((status == 1)) && return 1
+            ((status == 0)) || break # zenity inutilisable : méthode suivante
+            choice=${answer%%|*} mode=${answer#*|}
+            # Selon la version, une liste non touchée peut rester vide.
+            [[ -n ${choice// /} && -n ${mode// /} ]] && return 0
+            clean zenity --error --title="$TITLE" \
+                --text="Choisissez un compte et un affichage." 2>/dev/null
+        done
+    fi
     if have kdialog; then
         for item in "$@"; do args+=("$item" "$item"); done
-        clean kdialog --title "$TITLE" --menu "$prompt" "${args[@]}" 2>/dev/null
-    elif have zenity; then
-        clean zenity --list --title="$TITLE" --text="$prompt" --column="Compte" \
-            --width=420 --height=400 "$@" 2>/dev/null
-    else
-        local PS3="$prompt (numéro, Ctrl+D pour annuler) : "
-        select item in "$@"; do
-            [[ -n $item ]] && { printf '%s\n' "$item"; return 0; }
-        done
-        return 1
+        choice=$(clean kdialog --title "$TITLE" --menu "$account_prompt" "${args[@]}" 2>/dev/null) &&
+            mode=$(clean kdialog --title "$TITLE" --combobox "$mode_prompt" "${MODES[@]}" \
+                --default "${MODES[0]}" 2>/dev/null)
+        return
     fi
+    choice=$(choose_text "$account_prompt" "$@") &&
+        mode=$(choose_text "$mode_prompt" "${MODES[@]}")
 }
 
 ask_profile_name() {
@@ -142,7 +170,8 @@ for file in "$CONFIG_DIR"/.frontier-*.cred; do
     profiles+=("${file%.cred}")
 done
 
-choice=$(choose "$STEAM_LABEL" "${profiles[@]}" "$NEW_LABEL") || exit 0
+choice="" mode=""
+choose "$STEAM_LABEL" "${profiles[@]}" "$NEW_LABEL" || exit 0
 case $choice in
     "")             exit 0 ;;
     "$STEAM_LABEL") account=() ;;
@@ -151,9 +180,11 @@ case $choice in
     *)              account=(/frontier "$choice") ;;
 esac
 
+if [[ $mode == "${MODES[0]}" ]]; then display=/vr; else display=/novr; fi
+
 # Restaure l'environnement de Steam (dont LD_LIBRARY_PATH) pour Proton.
 term_type=${TERM:-xterm}
 eval "$steam_env"
 export TERM=$term_type
 
-exec "$launcher" "$@" "${account[@]}" /vr /autorun /autoquit waitForExit
+exec "$launcher" "$@" "${account[@]}" "$display" /autorun /autoquit waitForExit

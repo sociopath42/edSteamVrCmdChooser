@@ -1,7 +1,7 @@
-# Elite Dangerous VR : choix du compte sous Linux
+# Elite Dangerous : choix du compte et de l'affichage sous Linux
 
-Script de lancement Steam pour Elite Dangerous : choisit le compte (CMDR),
-puis lance le jeu en VR avec [min-ed-launcher](https://github.com/rfvgyhn/min-ed-launcher).
+Script de lancement Steam pour Elite Dangerous : choisit le compte (CMDR)
+et l'affichage (VR ou écran), puis lance le jeu avec [min-ed-launcher](https://github.com/rfvgyhn/min-ed-launcher).
 
 ## Installation
 
@@ -18,12 +18,17 @@ puis lance le jeu en VR avec [min-ed-launcher](https://github.com/rfvgyhn/min-ed
 
 ## Utilisation
 
-Démarrez SteamVR, puis le jeu. Un menu (kdialog, zenity ou texte) propose :
+Pour jouer en VR, démarrez d'abord SteamVR. Lancez le jeu : une fenêtre zenity à deux listes
+déroulantes s'ouvre (à défaut, deux fenêtres kdialog successives ou un menu texte).
+
+La liste **Compte** propose :
 
 - **Compte Steam** : le compte Frontier lié à votre compte Steam ;
 - **vos profils Frontier** déjà enregistrés ;
 - **+ Ajouter un compte Frontier** : demande un nom de profil, puis l'e-mail, le mot de
   passe et le code de vérification dans le terminal. Le profil apparaît ensuite dans le menu.
+
+La liste **Affichage** propose **VR** (par défaut) ou **Écran**.
 
 Annuler le menu ne lance pas le jeu.
 
